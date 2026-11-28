@@ -1,6 +1,6 @@
 # browsercore — LLM Usage Guide
 
-browsercore (npm: `browsersmith`) is a TypeScript HTTP client that impersonates real browsers at the wire level. It produces byte-identical TLS ClientHello, HTTP/2 SETTINGS, and HTTP/1.1 header ordering to Chrome or Firefox. It does NOT execute JavaScript, render DOM, or run a browser engine — it is a `fetch()` replacement for bot-detection evasion and browser-accurate HTTP.
+browsercore (npm: `browsersmith`) is a TypeScript HTTP client that impersonates real browsers at the wire level. Its TLS ClientHello, HTTP/2 SETTINGS, and HTTP/1.1 header ordering are driven by browser profiles. Fingerprints are pinned at hash level against values captured from a real Chrome 146 (JA4 t13d1516h2_8daaf6152771_d8a2da3f94cd), and verified byte-for-byte outside the randomised fields (client_random, ephemeral keys, GREASE codepoints) against captures produced with curl-impersonate's browser profiles; HTTP/2 SETTINGS byte-compare exactly against the real chrome-140 SETTINGS capture shipped in the @browsercore/testing package. The emitted extension order is Chrome's canonical pre-permutation order; Chrome itself shuffles extension order on every handshake. It does NOT execute JavaScript, render DOM, or run a browser engine — it is a `fetch()` replacement for bot-detection evasion and browser-accurate HTTP.
 
 ## When to use this library
 
@@ -27,8 +27,8 @@ browsercore (npm: `browsersmith`) is a TypeScript HTTP client that impersonates 
 import { fetch, platform, PROFILES } from "browsersmith";
 
 // One-shot request with Chrome 140 fingerprint.
-// The 3rd argument (platform) is required — without it the client throws
-// (it has no fallback event/adapter provider).
+// The 3rd argument (platform) is optional — omit it and browsersmith injects
+// its default (lazily assembled) platform; pass one to swap adapters.
 const res = await fetch("https://example.com", {
   profile: PROFILES["chrome-140"],
 }, platform);
@@ -57,13 +57,13 @@ await saveJar(jar, "./cookies.json");
 ```ts
 fetch(url: string, options?: FetchOptions, platform?: Platform): Promise<FetchResponse>
 ```
-Options: `profile`, `headers`, `method`, `body`, `timeoutMs`, `followRedirects`, `maxRedirects`, `cookieJar`, `signal` (AbortSignal). The 3rd `platform` argument (exported by browsersmith) is required in practice — without it the client throws (no fallback adapter provider). Equivalent alternative: build a client with `createClient({ platform })`.
+Options: `profile`, `headers`, `method`, `body`, `timeoutMs`, `followRedirects`, `maxRedirects`, `cookieJar`, `signal` (AbortSignal). The 3rd `platform` argument is optional — when omitted, browsersmith injects its default (lazily assembled) platform; pass your own Platform to swap adapters.
 
 ### createClient() — persistent connection pool
 ```ts
 createClient(options?: FetchClientOptions): FetchClient
 ```
-Returns a `FetchClient` with `.fetch()`, `.close()`. Pass `platform` in the options — required (or at minimum `events: platform.events`). Synchronous — do not await it. Reuses connections and replays cookies from `cookieJar` automatically.
+Returns a `FetchClient` with `.fetch()`, `.close()`. `platform` in the options is optional — when omitted, browsersmith injects its default (lazily assembled) platform; pass your own Platform (or at minimum `events`) to swap adapters. Synchronous — do not await it. Reuses connections and replays cookies from `cookieJar` automatically.
 
 ### crawl() — multi-URL batch fetcher
 ```ts

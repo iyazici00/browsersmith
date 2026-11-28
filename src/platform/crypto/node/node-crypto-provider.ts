@@ -16,6 +16,7 @@ import {
     createVerify,
     createECDH,
     createCipheriv,
+    verify,
     constants,
 } from "node:crypto";
 
@@ -35,6 +36,7 @@ import type {
     EcdhKeyPair,
     HashId,
     MLKEM768KeyPair,
+    SignatureScheme,
     X25519KeyPair,
     CryptoProvider,
 } from "@browsercore/contracts";
@@ -55,6 +57,64 @@ function hashAlgorithmName(hash: HashId): string {
             return assertNever(hash);
     }
 }
+
+/**
+ * node:crypto verification parameters for one TLS signature scheme
+ * (RFC 8446 §4.2.3). A discriminated union rather than one flat shape because
+ * the scheme families need genuinely different node:crypto calls:
+ *
+ * - `ecdsa`: ECDSA signatures are (r, s) over a digest; a plain Verify stream
+ *   against the raw KeyObject is all node:crypto needs.
+ * - `rsa-pkcs1`: RSA needs the PKCS#1 v1.5 padding spelled out explicitly.
+ * - `rsa-pss`: PSS with the salt pinned to the digest length. The salt length
+ *   MUST equal the hash digest length (RFC 8017 §8.1.1) — this is what a
+ *   conforming TLS peer produces, and node:crypto rejects any other salt.
+ * - `ed25519`: PureEdDSA (RFC 8032) signs the raw message, never a pre-hash,
+ *   so node:crypto requires `verify(null, ...)` — a "sha512" Verify stream
+ *   with an Ed25519 key fails outright ("Unsupported crypto operation").
+ */
+type SignatureSchemeVerification =
+    | { readonly kind: "ecdsa"; readonly digest: string }
+    | { readonly kind: "rsa-pkcs1"; readonly digest: string }
+    | { readonly kind: "rsa-pss"; readonly digest: string; readonly saltLength: number }
+    | { readonly kind: "ed25519" };
+
+/**
+ * The signature schemes this provider can verify, keyed by TLS scheme name.
+ * Covers everything the bundled Chrome profiles advertise in
+ * `signatureAlgorithms` (rsa_pss_rsae_sha512, rsa_pkcs1_sha384,
+ * rsa_pkcs1_sha512 included) plus the EC P-521 and Ed25519 certificates real
+ * chains use — a chain signed with an advertised scheme must not become
+ * unverifiable just because chain verification is enabled.
+ *
+ * Backed by a Map, never a plain object literal: `table[scheme]` on an object
+ * resolves inherited Object.prototype members, so scheme strings like
+ * "__proto__", "constructor", "toString" or "hasOwnProperty" would return
+ * inherited junk instead of undefined, slip past the miss check and surface
+ * as the wrong error. A Map has no prototype to inherit from.
+ *
+ * Keys are compile-checked against the contracts' closed {@link SignatureScheme}
+ * union via the `satisfies` clause — a misspelled scheme name fails the build
+ * (the union's sha1 members are intentionally absent: SHA-1 signatures must
+ * throw UnsupportedAlgorithmError). The Map itself is keyed `string` because
+ * verifySignature receives `scheme: string` at the API boundary and Map.get
+ * is invariant in its key type, so a union-keyed map would force a cast from
+ * string to the union; narrowing happens by successful lookup instead — the
+ * `undefined` check below is the only place "is this a known scheme" is
+ * decided, with no cast anywhere.
+ */
+const SIGNATURE_SCHEME_VERIFICATIONS: ReadonlyMap<string, SignatureSchemeVerification> = new Map([
+    ["ecdsa_secp256r1_sha256", { kind: "ecdsa", digest: "sha256" }],
+    ["ecdsa_secp384r1_sha384", { kind: "ecdsa", digest: "sha384" }],
+    ["ecdsa_secp521r1_sha512", { kind: "ecdsa", digest: "sha512" }],
+    ["rsa_pss_rsae_sha256", { kind: "rsa-pss", digest: "sha256", saltLength: 32 }],
+    ["rsa_pss_rsae_sha384", { kind: "rsa-pss", digest: "sha384", saltLength: 48 }],
+    ["rsa_pss_rsae_sha512", { kind: "rsa-pss", digest: "sha512", saltLength: 64 }],
+    ["rsa_pkcs1_sha256", { kind: "rsa-pkcs1", digest: "sha256" }],
+    ["rsa_pkcs1_sha384", { kind: "rsa-pkcs1", digest: "sha384" }],
+    ["rsa_pkcs1_sha512", { kind: "rsa-pkcs1", digest: "sha512" }],
+    ["ed25519", { kind: "ed25519" }],
+] satisfies readonly (readonly [SignatureScheme, SignatureSchemeVerification])[]);
 
 export class NodeCryptoProvider implements CryptoProvider {
     constructor(
@@ -215,30 +275,40 @@ export class NodeCryptoProvider implements CryptoProvider {
     ): boolean {
         // Rehydrate the DER SPKI into a KeyObject node:crypto can verify with.
         const key = createPublicKey({ key: Buffer.from(publicKey), format: "der", type: "spki" });
-        switch (scheme) {
-            case "ecdsa_secp256r1_sha256":
-                return createVerify("sha256").update(data).verify(key, signature);
-            case "ecdsa_secp384r1_sha384":
-                return createVerify("sha384").update(data).verify(key, signature);
-            // RSA-PSS salt length MUST equal the hash digest length (RFC 8017 §8.1.1):
-            // SHA-256 = 32 bytes, SHA-384 = 48 bytes. node:crypto enforces this.
-            case "rsa_pss_rsae_sha256":
-                return createVerify("sha256").update(data).verify(
-                    { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 },
-                    signature,
-                );
-            case "rsa_pss_rsae_sha384":
-                return createVerify("sha384").update(data).verify(
-                    { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 48 },
-                    signature,
-                );
-            case "rsa_pkcs1_sha256":
-                return createVerify("sha256").update(data).verify(
+        // Narrowing by successful lookup: the Map lookup is the only scheme
+        // check, so every string that misses — including Object.prototype
+        // member names like "__proto__", which a plain object literal would
+        // resolve to inherited junk — lands in the typed UnsupportedAlgorithmError.
+        const verification = SIGNATURE_SCHEME_VERIFICATIONS.get(scheme);
+        if (verification === undefined) {
+            throw new UnsupportedAlgorithmError(`unsupported signature scheme: ${scheme}`);
+        }
+        switch (verification.kind) {
+            case "ecdsa":
+                // node:crypto verifies ECDSA generically: the curve is NOT
+                // enforced (any EC key's (r, s) verifies against the digest
+                // alone), so only the digest distinguishes the ecdsa_* schemes.
+                return createVerify(verification.digest).update(data).verify(key, signature);
+            case "rsa-pkcs1":
+                return createVerify(verification.digest).update(data).verify(
                     { key, padding: constants.RSA_PKCS1_PADDING },
                     signature,
                 );
+            case "rsa-pss":
+                // The table pins each PSS salt to its digest length (RFC 8017
+                // §8.1.1), so a signature salted differently is rejected here
+                // rather than silently accepted for the wrong scheme.
+                return createVerify(verification.digest).update(data).verify(
+                    { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: verification.saltLength },
+                    signature,
+                );
+            case "ed25519":
+                // PureEdDSA: the message itself is signed, so the digest must
+                // be null — node:crypto rejects a hashed Verify stream with an
+                // Ed25519 key.
+                return verify(null, data, key, signature);
             default:
-                throw new UnsupportedAlgorithmError(`unsupported signature scheme: ${scheme}`);
+                return assertNever(verification);
         }
     }
 
