@@ -10,11 +10,12 @@ Composes independently published `@browsercore/*` packages into a single `fetch(
 whose TLS ClientHello (JA3/JA4), HTTP/2 SETTINGS, and header ordering are driven
 by browser profiles. Fingerprints are pinned at hash level against values
 captured from a real Chrome 146 (`t13d1516h2_8daaf6152771_d8a2da3f94cd` —
-tests/fingerprint-computation.test.ts), and byte-for-byte outside the
-randomised fields (`client_random`, ephemeral keys, GREASE codepoints) against
-captures produced with curl-impersonate's browser profiles; HTTP/2 SETTINGS
-byte-compare exactly against the real chrome-140 SETTINGS capture shipped in
-the published `@browsercore/testing` package. The
+tests/fingerprint-computation.test.ts pins the JA4 and the JA3 normalized
+extension set; tests/impersonation-config.test.ts pins the Akamai HTTP/2
+fingerprint components — SETTINGS order, connection WINDOW_UPDATE,
+pseudo-header order), and HTTP/2 SETTINGS byte-compare
+exactly against the real chrome-140 SETTINGS capture shipped in the published
+`@browsercore/testing` package (SETTINGS have no randomised fields). The
 emitted extension order is Chrome's canonical pre-permutation order; Chrome
 itself shuffles its extension order on every handshake.
 
@@ -87,10 +88,9 @@ bot detector inspects is reproduced from a browser profile:
 - **TLS fingerprinting**: Chrome, Firefox, Safari, Edge profiles with correct
   cipher-suite ordering, extension ordering, GREASE (RFC 8701), post-quantum key
   shares (X25519MLKEM768), and signature algorithms. The ClientHello JA3/JA4
-  matches the target profile's capture parity: byte-for-byte outside the
-  randomised fields against captures produced with curl-impersonate's browser
-  profiles, in Chrome's canonical pre-permutation extension order (Chrome
-  itself shuffles extension order on every handshake).
+  matches the pinned goldens (real Chrome 146 capture), in Chrome's canonical
+  pre-permutation extension order (Chrome itself shuffles extension order on
+  every handshake).
 - **HTTP/2 fingerprinting**: Browser-specific SETTINGS values, window sizes,
   and priority semantics. The Akamai HTTP/2 fingerprint (SETTINGS order +
   WINDOW_UPDATE + PRIORITY frames) matches the target browser.
@@ -98,11 +98,11 @@ bot detector inspects is reproduced from a browser profile:
   (sec-ch-ua, sec-fetch-*, accept-encoding) for each browser family.
 - **JA3/JA4 validation**: Built-in profile validation against golden captures
   via `buildExpectedClientHello` and `validateProfileAgainstCapture`.
-- **Cookie + header fidelity** (0.0.17 stack): `FetchResponse.getSetCookie()`
+- **Cookie + header fidelity**: `FetchResponse.getSetCookie()`
   returns every `Set-Cookie` header verbatim on both HTTP/1.1 and HTTP/2
   (multiple `Set-Cookie` lines are never collapsed), duplicate response headers
-  are preserved via `getHeaderValues()`, and HEAD/204/304 responses no longer
-  close pooled keep-alive connections.
+  are preserved via `getHeaderValues()`, and HEAD/204/304 responses leave
+  pooled keep-alive connections open.
 
 ### Usage
 
@@ -131,8 +131,8 @@ In the registry via `getProfile()` (see [docs/profiles.md](docs/profiles.md)):
 
 | Profile | Browser | Notes |
 |---------|---------|-------|
-| `safari-17` | Safari 17.x | wire-correct h2 SETTINGS since profiles 0.2.5 |
-| `safari-18` | Safari 18.x | wire-correct h2 SETTINGS since profiles 0.2.5 |
+| `safari-17` | Safari 17.x | wire-correct h2 SETTINGS |
+| `safari-18` | Safari 18.x | wire-correct h2 SETTINGS |
 | `chrome-120`, `chrome-128`, `firefox-120`, `firefox-135`, `edge-120`, `edge-128` | older Chrome/Firefox/Edge | |
 
 ### Verification
@@ -184,10 +184,9 @@ try {
 
 By default a browsersmith client checks the server's certificate against the
 URL host (the host must appear in the certificate's SAN) — and nothing more.
-That default is deliberate and stays: switching chain verification on for
-everyone would break consumers behind TLS-inspecting proxies or with private
-CAs the moment they upgrade, and that is a maintainer decision, not a patch.
-When you want real chain enforcement, opt in per client:
+That default is deliberate: switching chain verification on for everyone
+would break consumers behind TLS-inspecting proxies or with private CAs the
+moment they upgrade. When you want real chain enforcement, opt in per client:
 
 ```typescript
 import { createClient, systemTrustAnchors } from "browsersmith";
@@ -219,8 +218,9 @@ TLS always terminates at the origin) has its chain built to one of the
 anchors and validated according to the @browsercore/tls rules; see the
 certificate-validation notes in that package's README for the exact checks
 and limitations. The one stable limitation: no revocation checking. An
-unusable anchor entry (not a byte view, or empty) raises `FetchConfigError`
-at `createClient`; a chain that cannot be anchored — or an expired,
+unusable anchor entry (not a byte view, or empty) raises a `FetchConfigError`
+at `createClient` (match via `err.kind === "FetchConfigError"` — the class
+itself is not re-exported here); a chain that cannot be anchored — or an expired,
 host-mismatched, or rejected-algorithm certificate — fails the handshake with
 the typed certificate error reachable through `FetchError.cause`.
 
@@ -249,7 +249,7 @@ transport   tls   http1   http2   http3   quic   fetch   crypto   compression
 The `Platform` object groups runtime capabilities **per-service**, then
 per-runtime. Adding a new runtime (Bun, Deno, Workers) means implementing
 each service's interfaces, and no protocol package changes. Every bundle is
-OPTIONAL (contracts 0.2.6+): a platform carries exactly the capabilities its
+OPTIONAL: a platform carries exactly the capabilities its
 runtime has; consumers resolve the bundle they use and name it when missing.
 
 ```ts
@@ -265,10 +265,8 @@ interface Platform {
 
 ### The default platform is LAZY
 
-`import { platform } from "browsersmith"` works exactly as before, but the
-Platform is no longer assembled at module load. The export is a forwarding
-view with a getter per bundle over a memoized instance built on **first
-access** (the replaceability audit's module-load side-effect finding):
+`import { platform } from "browsersmith"` gives you a forwarding view with a
+getter per bundle over a memoized instance built on **first access**:
 importing the package performs zero adapter work, cold starts on
 Workers/edge don't pay for Node adapters they never touch, and bundlers can
 tree-shake the assembly (and the adapters behind it) when nothing reads it.
@@ -402,7 +400,7 @@ TLS ALPN result
   → else → HTTP/1.1 with profile-ordered headers
 ```
 
-HTTP/3 is opt-in via the `crawl()` helper's `http3` factory. Not part of the default ALPN dispatch yet.
+HTTP/3 is opt-in via the `crawl()` helper's `http3` factory. It is not part of the default ALPN dispatch.
 
 ## Commands
 

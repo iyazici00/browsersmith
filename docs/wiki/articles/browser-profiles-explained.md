@@ -4,8 +4,8 @@ A **profile** is a data object that captures everything a specific browser
 version reveals about itself on the wire. Pick a profile when you call
 `fetch()` or `createClient()` and the stack reproduces that browser profile's
 TLS ClientHello, HTTP/2 SETTINGS frame, and HTTP/1.1 header order —
-byte-for-byte outside the randomised fields (`client_random`, ephemeral keys,
-GREASE codepoints) against curl-impersonate-profile captures; the extension
+hash-pinned against goldens recorded from a real Chrome 146 (JA4
+`t13d1516h2_8daaf6152771_d8a2da3f94cd`); the extension
 order emitted is Chrome's canonical pre-permutation order, while Chrome
 shuffles its extension order on every handshake.
 
@@ -22,7 +22,7 @@ A `BrowserProfile` bundles three independent fingerprints:
 Two top-level fields, `id` (a branded `ProfileId` like `"chrome-140"`) and
 `version` (like `"140.0.7339.18"`), identify the profile. The triple
 `tls + http2 + http1` is the complete picture a bot detector sees: miss any
-one of them and the fingerprint no longer matches the real browser.
+one of them and the fingerprint does not match the real browser.
 
 The `cipherSuites` array on `TlsProfile` is ordered — that order *is* the
 fingerprint. Chrome's list starts with a GREASE placeholder
@@ -52,10 +52,10 @@ These profiles ship in the registry at module load:
 | `chrome-128` | chrome | 128.0.6613.137 | yes | 6291456 |
 | `chrome-140` | chrome | 140.0.7339.18 | yes | 6291456 |
 | `firefox-120` | firefox | 120.0 | no | 12582912 |
-| `firefox-128` | firefox | 128.0 | no | 12582912 |
-| `firefox-135` | firefox | 135.0 | no | 12582912 |
-| `safari-17` | safari | 17.6 | yes | 1048576 |
-| `safari-18` | safari | 18.x | yes | 1048576 |
+| `firefox-128` | firefox | 128.0 | no | 131072 |
+| `firefox-135` | firefox | 135.0 | no | 131072 |
+| `safari-17` | safari | 17.6 | yes | 4194304 |
+| `safari-18` | safari | 18.x | yes | 2097152 |
 | `edge-120` | edge | 120.x | yes | 6291456 |
 | `edge-128` | edge | 128.x | yes | 6291456 |
 
@@ -68,7 +68,7 @@ The entrypoint `browsercore` also exports a curated `PROFILES` constant that
 documents the two starter profiles the examples use:
 
 ```ts
-import { PROFILES } from "browsercore";
+import { PROFILES } from "browsersmith";
 
 // The headline Chrome profile — matches Chrome 140 on the wire.
 const chrome: ProfileId = PROFILES["chrome-140"];
@@ -92,7 +92,7 @@ import {
     listProfiles,
     registerProfile,
     PROFILES,
-} from "browsercore";
+} from "browsersmith";
 
 // List every registered id, in insertion order.
 const all = listProfiles();
@@ -135,8 +135,10 @@ your own captures.
 
 - [TLS fingerprinting & JA3/JA4](tls-fingerprinting.md) — what the TLS layer
   actually does with the `TlsProfile`.
-- [HTTP fingerprinting](http-fingerprinting.md) — how `Http2Profile` and
-  `Http1Profile` become a SETTINGS frame and a header order.
-- [Custom profiles](custom-profiles.md) — building and validating your own.
-- [Profile reference](profile-reference.md) — a compact table of every
+- [HTTP/2 details](http2-details.md) and [HTTP/1.1 details](http1-details.md) —
+  how `Http2Profile` and `Http1Profile` become a SETTINGS frame and a header
+  order.
+- [Custom profiles](../../profiles.md#registering-your-own-profile) — building
+  and validating your own.
+- [Profile registry](../../profiles.md#profiles-that-ship-in-the-box) — every
   built-in profile.
