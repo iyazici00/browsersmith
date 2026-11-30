@@ -3,9 +3,9 @@
 What golden captures we have, what's missing, and the actual wire bytes for reference.
 
 **Location note:** the chrome-131, firefox-133 and safari-17 captures described
-below are NOT in this repository's `testing/captures/` — they were produced in
-the archived `@browsercore/testing` repository as curl_cffi captures (an
-approximation of a browser, not browser recordings) — but they DO still ship:
+below are NOT in this repository's `testing/captures/`: they were produced in
+the separate `@browsercore/testing` repository as curl_cffi captures (an
+approximation of a browser, not browser recordings). But they DO still ship:
 the published `@browsercore/testing` npm package carries them under its own
 `captures/` directory (chrome-131 TLS 1753 B + SETTINGS 33 B, firefox-133
 1797 B + 33 B, safari-17 517 B + 27 B, and a REAL 33-byte chrome-140
@@ -15,7 +15,7 @@ SETTINGS frame with ids 1:65536;2:0;4:6291456;6:262144), alongside the same
 
 ## Existing Captures
 
-### Chrome 131 (REAL — archived repo, not in this checkout)
+### Chrome 131 (REAL, separate repo, not in this checkout)
 **Source:** curl_cffi 0.13.0 capture
 **Files:** `testing/captures/chrome-131/tls/client_hello.bin` (1753 bytes), `testing/captures/chrome-131/http2/settings.bin` (33 bytes)
 
@@ -24,27 +24,30 @@ SETTINGS frame with ids 1:65536;2:0;4:6291456;6:262144), alongside the same
 
 **HTTP/2 SETTINGS (33 bytes, 4 settings):**
 ```
+00 01 00 01 00 00 → HEADER_TABLE_SIZE = 65536
 00 02 00 00 00 00 → ENABLE_PUSH = 0
-00 04 00 40 00 00 → INITIAL_WINDOW_SIZE = 4194304
-00 03 00 00 00 64 → MAX_CONCURRENT_STREAMS = 100
+00 04 00 60 00 00 → INITIAL_WINDOW_SIZE = 6291456
+00 06 00 04 00 00 → MAX_HEADER_LIST_SIZE = 262144
 ```
-Order: `2, 4, 3`
+Order: `1, 2, 4, 6`
 
-### Firefox 133 (REAL — archived repo, not in this checkout)
+### Firefox 133 (REAL, separate repo, not in this checkout)
 **Source:** curl_cffi 0.13.0 capture
 **Files:** `testing/captures/firefox-133/tls/client_hello.bin` (1797 bytes), `testing/captures/firefox-133/http2/settings.bin` (33 bytes)
 
 **TLS ClientHello JA3:** `2d692a4485ca2f5f2b10ecb2d2909ad3`
 **Key features:** No GREASE, 17 cipher suites, 16 extensions, delegated_credentials (34), record_size_limit (28)
 
-**HTTP/2 SETTINGS (33 bytes, 2 settings):**
+**HTTP/2 SETTINGS (33 bytes, 4 settings):**
 ```
-00 03 00 00 00 64 → MAX_CONCURRENT_STREAMS = 100
-00 04 00 01 00 00 → INITIAL_WINDOW_SIZE = 65536
+00 01 00 01 00 00 → HEADER_TABLE_SIZE = 65536
+00 02 00 00 00 00 → ENABLE_PUSH = 0
+00 04 00 02 00 00 → INITIAL_WINDOW_SIZE = 131072
+00 05 00 00 40 00 → MAX_FRAME_SIZE = 16384
 ```
-Order: `3, 4`
+Order: `1, 2, 4, 5`
 
-### Safari 17 (REAL — archived repo, not in this checkout)
+### Safari 17 (REAL, separate repo, not in this checkout)
 **Source:** curl_cffi 0.13.0 capture
 **Files:** `testing/captures/safari-17/tls/client_hello.bin` (517 bytes), `testing/captures/safari-17/http2/settings.bin` (27 bytes)
 
@@ -54,7 +57,7 @@ Order: `3, 4`
 **HTTP/2 SETTINGS (27 bytes, 3 settings):**
 ```
 00 02 00 00 00 00 → ENABLE_PUSH = 0
-00 04 00 02 00 00 → INITIAL_WINDOW_SIZE = 131072
+00 04 00 40 00 00 → INITIAL_WINDOW_SIZE = 4194304
 00 03 00 00 00 64 → MAX_CONCURRENT_STREAMS = 100
 ```
 Order: `2, 4, 3`
@@ -62,13 +65,13 @@ Order: `2, 4, 3`
 ### Chrome 140 (SYNTHETIC STUB)
 **Source:** Test fixture (not real wire data)
 **Files:** `testing/captures/chrome-140/tls/client_hello.bin` (96 bytes)
-**JA3:** `853b03398669dbeffb6116ecd6e6beb6` (identical to firefox-128 stub — proof it's synthetic)
+**JA3:** `853b03398669dbeffb6116ecd6e6beb6` (identical to firefox-128 stub, proof it's synthetic)
 **Note:** No GREASE, only 2 cipher suites, 4 extensions. Not usable for real comparison.
 
 ### Firefox 128 (SYNTHETIC STUB)
 **Source:** Test fixture (not real wire data)
 **Files:** `testing/captures/firefox-128/tls/client_hello.bin` (96 bytes)
-**JA3:** `853b03398669dbeffb6116ecd6e6beb6` (identical to chrome-140 stub — proof it's synthetic)
+**JA3:** `853b03398669dbeffb6116ecd6e6beb6` (identical to chrome-140 stub, proof it's synthetic)
 
 ## What's Missing
 
