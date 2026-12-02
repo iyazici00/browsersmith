@@ -21,7 +21,7 @@ The top-level errors your application catches:
 | `FetchTimeoutError` | `"FetchTimeoutError"` | `timeoutMs` | Request exceeded the configured timeout. |
 | `RedirectError` | `"RedirectError"` | `location`, `redirectCount` | Redirect loop or limit exceeded. |
 | `ProtocolError` | `"ProtocolError"` | `offeredProtocols`, `selectedProtocol` | ALPN negotiation failed. |
-| `kind: "AbortError"` on `FetchError` | none | Request aborted via AbortSignal; match on `err.kind`. The class is internal. |
+| `FetchError` (internal subclass) | `"AbortError"` | none | Request aborted via AbortSignal; match on `err.kind`. |
 
 ```ts
 import { fetch, FetchError, FetchTimeoutError, RedirectError, ProtocolError } from "browsersmith";
